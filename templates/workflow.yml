@@ -99,7 +99,9 @@ jobs:
             # Both Yarn 1 (.yarnrc yarn-path) and Berry (.yarnrc.yml yarnPath/plugins) can
             # run branch code before honouring --ignore-scripts, so don't install with Yarn.
             echo "::warning::Skipping install: Yarn can run branch code during install"; exit 1
-          elif [ -f bun.lock ] || [ -f bun.lockb ]; then npx -y bun install --frozen-lockfile --ignore-scripts
+          elif [ -f bun.lock ] || [ -f bun.lockb ]; then
+            # Fetching bun through npx would honour the branch's .npmrc (registry), so skip.
+            echo "::warning::Skipping install: Bun isn't supported for untrusted-safe installs"; exit 1
           elif [ -f package-lock.json ]; then npm ci --ignore-scripts
           else npm install --ignore-scripts
           fi
@@ -147,7 +149,7 @@ jobs:
             args+=(--slurpfile review "$REVIEW"); filter="$filter + {review: \$review[0]}"
           fi
           oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
-          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" \
+          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body --retry 8 --retry-delay 15 --retry-all-errors -X POST -H "Authorization: Bearer $oidc" \
             -H "Content-Type: application/json" --data-binary @- "$SERVICE_URL/api/jobs/$JOB_ID/finish"
           status=$?
           # The token would expire within the hour anyway; revoke it now.
