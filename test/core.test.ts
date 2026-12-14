@@ -276,3 +276,29 @@ test("members of an allowed team can use commands without write access", async (
   assert.match(no, /^refused/);
   globalThis.fetch = saved;
 });
+
+test("a review posts a 'reviewing' comment, and it's deleted when the job ends", async () => {
+  const progress = await import("../src/progress.ts");
+  const saved = globalThis.fetch;
+  const seen: { method: string; url: string; body?: any }[] = [];
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    const url = String(input);
+    const method = init.method ?? "GET";
+    seen.push({ method, url, body: init.body ? JSON.parse(init.body) : undefined });
+    if (url.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: new Date(Date.now() + 3600e3).toISOString() }), { status: 201 });
+    if (url.includes("/issues/50/comments") && method === "GET") return new Response(JSON.stringify([{ id: 7, user: { login: "croakwise[bot]" }, body: `old ${progress.PROGRESS_MARKER}` }]), { status: 200 });
+    if (url.includes("/issues/50/comments") && method === "POST") return new Response(JSON.stringify({ id: 8 }), { status: 201 });
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  const job = db.createJob("owner/app", 7, { kind: "review", number: 50, isPr: true, trusted: true, checkoutRef: null, pushBranch: null, permissions: {}, allowedTools: [], model: "m", prompt: "p", triggeredBy: "x", headSha: "abcdef1234" });
+  await progress.postReviewing(job);
+  assert.ok(seen.some((c) => c.method === "DELETE" && c.url.endsWith("/issues/comments/7")), "older reviewing comment removed");
+  assert.match(seen.find((c) => c.method === "POST")!.body.body, /reviewing `abcdef1`/);
+  assert.equal(db.getJob(job.id)!.spec.progressCommentId, 8);
+  db.setJobStatus(job.id, "expired");
+  await progress.sweepReviewing();
+  assert.ok(seen.some((c) => c.method === "DELETE" && c.url.endsWith("/issues/comments/8")));
+  assert.equal(db.getJob(job.id)!.spec.progressCommentId, undefined);
+  globalThis.fetch = saved;
+});

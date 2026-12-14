@@ -36,6 +36,7 @@ import { gh, GitHubError, repoPermission, serviceToken, verifySignature } from "
 import { handleEvent } from "./router.ts";
 import { BrokerError, finishJob, startJob } from "./broker.ts";
 import * as V from "./views.ts";
+import { sweepReviewing } from "./progress.ts";
 
 const app = new Hono();
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
@@ -378,7 +379,10 @@ app.onError((e, c) => {
   return c.text("internal error", 500);
 });
 
-setInterval(expireStaleJobs, 5 * 60_000).unref();
+setInterval(() => {
+  expireStaleJobs();
+  sweepReviewing().catch((e) => log("sweep failed", (e as Error).message));
+}, 5 * 60_000).unref();
 
 serve({ fetch: app.fetch, port: config.port }, () => log(`${config.appName} listening on :${config.port} (${config.publicUrl})`));
 

@@ -74,6 +74,8 @@ export type JobSpec = {
   prompt: string;
   triggeredBy: string;
   headSha?: string;
+  // "Reviewing…" comment to delete when the job ends.
+  progressCommentId?: number;
 };
 
 mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
@@ -230,6 +232,17 @@ export function claimJob(id: string, runId: number): boolean {
     .prepare("UPDATE jobs SET status = 'running', run_id = ?, started_at = ? WHERE id = ? AND status = 'dispatched' AND run_id IS NULL")
     .run(runId, now(), id);
   return r.changes === 1;
+}
+
+export function setJobSpec(id: string, spec: JobSpec) {
+  db.prepare("UPDATE jobs SET spec = ? WHERE id = ?").run(JSON.stringify(spec), id);
+}
+
+// Finished jobs whose progress comment is still up.
+export function jobsWithStaleProgress(): Job[] {
+  return (db.prepare("SELECT * FROM jobs WHERE status IN ('succeeded','failed','expired') AND spec LIKE '%progressCommentId%' ORDER BY created_at DESC LIMIT 50").all() as any[])
+    .map(rowToJob)
+    .filter((j) => j.spec.progressCommentId);
 }
 
 export function recentJobs(repo?: string, limit = 50): Job[] {

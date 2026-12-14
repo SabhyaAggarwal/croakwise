@@ -5,6 +5,7 @@ import { gh, installationToken, serviceToken } from "./github.ts";
 import { botLogin } from "./router.ts";
 import { REVIEW_FILE, WALKTHROUGH_FILE } from "./prompts.ts";
 import { postReview } from "./review.ts";
+import { clearReviewing } from "./progress.ts";
 
 const ISSUER = "https://token.actions.githubusercontent.com";
 const jwks = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks`));
@@ -104,15 +105,18 @@ export async function finishJob(
   const outcome = String(body.outcome ?? "unknown");
   if (outcome !== "success") {
     setJobStatus(job.id, "failed", `agent step ${outcome}`);
+    await clearReviewing(job);
     return { ok: true };
   }
   if (job.kind === "review") {
     try {
       const r = await postReview(job, typeof body.walkthrough === "string" ? body.walkthrough : undefined, body.review);
       setJobStatus(job.id, "succeeded", `${r.posted} inline, ${r.outsideDiff} outside diff`);
+      await clearReviewing(job);
       return { ok: true, ...r };
     } catch (e) {
       setJobStatus(job.id, "failed", `posting review: ${(e as Error).message}`.slice(0, 500));
+      await clearReviewing(job);
       throw new BrokerError(502, "could not post the review");
     }
   }

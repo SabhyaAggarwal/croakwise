@@ -15,6 +15,7 @@ import {
 import { canWrite, gh, GitHubError, repoPermission, serviceToken, teamMember } from "./github.ts";
 import * as P from "./prompts.ts";
 import { allowedAccounts } from "./auth.ts";
+import { postReviewing } from "./progress.ts";
 
 type Ctx = { event: string; payload: any };
 
@@ -290,6 +291,7 @@ async function enqueue(repo: string, inst: number, s: RepoSettings, spec: JobSpe
     });
     setJobStatus(job.id, "dispatched");
     log("dispatched", repo, spec.kind, spec.number, job.id);
+    if (spec.kind === "review") await postReviewing(job);
     return `dispatched ${spec.kind}`;
   } catch (e) {
     const msg =
