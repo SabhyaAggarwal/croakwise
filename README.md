@@ -60,6 +60,6 @@ PUBLIC_URL=https://croakwise.example.com OWNER_LOGIN=you DATA_DIR=./data npm sta
 | `ALLOWED_ACCOUNTS` | Initial account allowlist (comma-separated; editable in the dashboard) |
 | `DATA_DIR` | Where the SQLite database lives (mount a persistent volume) |
 | `APP_NAME` | Defaults to `Croakwise` (also sets the @mention) |
-| `DEFAULT_MODEL` | Defaults to `claude-opus-5-5` |
+| `DEFAULT_MODEL` | Defaults to `claude-sonnet-5-5` (lighter on usage; switch per repo in the dashboard) |
 
 First start: open `/setup` while signed in to GitHub as `OWNER_LOGIN` and click *Create GitHub App*.
