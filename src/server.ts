@@ -37,6 +37,7 @@ import { handleEvent } from "./router.ts";
 import { BrokerError, finishJob, startJob } from "./broker.ts";
 import * as V from "./views.ts";
 import { sweepReviewing } from "./progress.ts";
+import { redeliverFailed } from "./redeliver.ts";
 
 const app = new Hono();
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
@@ -378,6 +379,15 @@ app.onError((e, c) => {
   log("error", c.req.method, c.req.path, e.stack);
   return c.text("internal error", 500);
 });
+
+// GitHub doesn't retry failed deliveries; resend what we missed while restarting.
+const redeliver = () =>
+  getCredentials() &&
+  redeliverFailed()
+    .then((n) => n && log("redelivered", n, "failed webhook(s)"))
+    .catch((e) => log("redeliver failed", (e as Error).message));
+setTimeout(redeliver, 20_000).unref();
+setInterval(redeliver, 5 * 60_000).unref();
 
 setInterval(() => {
   expireStaleJobs();

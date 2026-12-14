@@ -70,25 +70,41 @@ jobs:
           token: ${{ steps.job.outputs.token }}
           ref: ${{ steps.job.outputs.checkout_ref }}
           fetch-depth: 50
+          # The agent action sets up its own git auth; don't leave the token in .git/config.
+          persist-credentials: false
 
       # Only for code we trust (branches in this repo): lets the agent run lint/typecheck/tests.
       - name: Set up Node
         if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: lts/*
+          # Node 24 still ships Corepack (25+ dropped it), which provides pnpm/yarn.
+          node-version: 24
 
+      # Lifecycle scripts and pnpm hooks are skipped, and this step can't mint
+      # OIDC tokens, so installing doesn't run the branch's own code.
       - name: Install dependencies
+        id: install
         if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
         continue-on-error: true
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
         run: |
-          corepack enable || true
-          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile
-          elif [ -f yarn.lock ]; then yarn install --immutable || yarn install --frozen-lockfile
-          elif [ -f bun.lock ] || [ -f bun.lockb ]; then npx -y bun install --frozen-lockfile
-          elif [ -f package-lock.json ]; then npm ci
-          else npm install
+          set -euo pipefail
+          command -v corepack >/dev/null || npm install -g corepack
+          corepack enable
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          elif [ -f yarn.lock ]; then yarn install --immutable --mode=skip-build || yarn install --frozen-lockfile --ignore-scripts
+          elif [ -f bun.lock ] || [ -f bun.lockb ]; then npx -y bun install --frozen-lockfile --ignore-scripts
+          elif [ -f package-lock.json ]; then npm ci --ignore-scripts
+          else npm install --ignore-scripts
           fi
+          echo "::notice::Dependencies installed"
+
+      - name: Report install problems
+        if: steps.install.outcome == 'failure'
+        run: echo "::warning::Dependency install failed; the agent will be told it can't run the project's tooling"
 
       - name: Run agent
         id: agent
@@ -100,7 +116,10 @@ jobs:
           allowed_bots: ${{ steps.job.outputs.bot_login }}
           bot_name: ${{ steps.job.outputs.bot_login }}
           bot_id: ${{ steps.job.outputs.bot_id }}
-          prompt: ${{ steps.job.outputs.prompt }}
+          prompt: |
+            ${{ steps.job.outputs.prompt }}
+
+            Environment: dependency install ${{ steps.install.outcome == 'success' && 'succeeded, so the project''s lint/typecheck/test scripts can run' || (steps.install.outcome == 'failure' && 'FAILED, so don''t rely on running the project''s tooling; say so if it matters' || 'was skipped (no package.json, or this is a fork/triage job)') }}.
           claude_args: |
             --model ${{ steps.job.outputs.model }}
             --max-turns 100
