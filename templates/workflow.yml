@@ -1,0 +1,114 @@
+# {{APP_NAME}} agent runner. Only the {{APP_NAME}} GitHub App starts this workflow; it
+# fetches its task and a short-lived token from {{PUBLIC_URL}} using the run's
+# GitHub OIDC identity, so nothing here can be triggered or steered from a PR.
+# Needs one repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)
+# or ANTHROPIC_API_KEY.
+name: {{APP_NAME}}
+run-name: "{{APP_NAME}} ${{ inputs.kind }} #${{ inputs.number }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job id issued by {{APP_NAME}}
+        required: true
+        type: string
+      kind:
+        description: Task type (for display)
+        required: false
+        type: string
+      number:
+        description: PR or issue number (for display)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: {{SLUG}}-${{ inputs.kind }}-${{ inputs.number }}
+  cancel-in-progress: ${{ inputs.kind == 'review' }}
+
+env:
+  SERVICE_URL: {{PUBLIC_URL}}
+  OIDC_AUDIENCE: {{AUDIENCE}}
+
+jobs:
+  agent:
+    if: github.actor == '{{SLUG}}[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+    steps:
+      - name: Fetch task
+        id: job
+        env:
+          JOB_ID: ${{ inputs.job }}
+        run: |
+          set -euo pipefail
+          [[ "$JOB_ID" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::invalid job id"; exit 1; }
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" "$SERVICE_URL/api/jobs/$JOB_ID/start" -o "$RUNNER_TEMP/job.json" \
+            || { cat "$RUNNER_TEMP/job.json"; exit 1; }
+          token=$(jq -r .token "$RUNNER_TEMP/job.json")
+          echo "::add-mask::$token"
+          {
+            echo "token=$token"
+            for k in kind number model allowed_tools checkout_ref push_branch walkthrough_file review_file bot_login bot_id; do
+              echo "$k=$(jq -r --arg k "$k" '.[$k] // "" | tostring | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/job.json")"
+            done
+            d="EOF_$(openssl rand -hex 16)"
+            echo "prompt<<$d"
+            jq -r .prompt "$RUNNER_TEMP/job.json"
+            echo "$d"
+          } >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/job.json"
+
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ steps.job.outputs.token }}
+          ref: ${{ steps.job.outputs.checkout_ref }}
+          fetch-depth: 50
+
+      - name: Run agent
+        id: agent
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ steps.job.outputs.token }}
+          allowed_bots: ${{ steps.job.outputs.bot_login }}
+          bot_name: ${{ steps.job.outputs.bot_login }}
+          bot_id: ${{ steps.job.outputs.bot_id }}
+          prompt: ${{ steps.job.outputs.prompt }}
+          claude_args: |
+            --model ${{ steps.job.outputs.model }}
+            --max-turns 100
+            --allowedTools "${{ steps.job.outputs.allowed_tools }}"
+
+      - name: Report back
+        if: always() && steps.job.outcome == 'success'
+        env:
+          JOB_ID: ${{ inputs.job }}
+          OUTCOME: ${{ steps.agent.outcome }}
+          WALK: ${{ steps.job.outputs.walkthrough_file }}
+          REVIEW: ${{ steps.job.outputs.review_file }}
+          TOKEN: ${{ steps.job.outputs.token }}
+        run: |
+          set -uo pipefail
+          args=(--arg outcome "$OUTCOME")
+          filter='{outcome: $outcome}'
+          if [ -n "$WALK" ] && [ -f "$WALK" ]; then
+            args+=(--rawfile walkthrough "$WALK"); filter="$filter + {walkthrough: \$walkthrough}"
+          fi
+          if [ -n "$REVIEW" ] && [ -f "$REVIEW" ] && jq -e . "$REVIEW" >/dev/null 2>&1; then
+            args+=(--slurpfile review "$REVIEW"); filter="$filter + {review: \$review[0]}"
+          fi
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" \
+            -H "Content-Type: application/json" --data-binary @- "$SERVICE_URL/api/jobs/$JOB_ID/finish"
+          status=$?
+          # The token would expire within the hour anyway; revoke it now.
+          curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" https://api.github.com/installation/token >/dev/null || true
+          exit $status

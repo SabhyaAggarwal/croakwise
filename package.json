@@ -1,0 +1,19 @@
+{
+  "name": "croakwise",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted AI code-review and coding bot for GitHub: PR walkthroughs and reviews, @croakwise commands, CI auto-fix and issue triage. Agents run in each repo's GitHub Actions.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.12",
+    "hono": "4.13.27",
+    "jose": "6.3.1"
+  }
+}
