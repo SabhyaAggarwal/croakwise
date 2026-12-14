@@ -149,7 +149,7 @@ jobs:
             args+=(--slurpfile review "$REVIEW"); filter="$filter + {review: \$review[0]}"
           fi
           oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
-          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body --retry 8 --retry-delay 15 --retry-all-errors -X POST -H "Authorization: Bearer $oidc" \
+          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body --retry 8 --retry-delay 15 --max-time 60 -X POST -H "Authorization: Bearer $oidc" \
             -H "Content-Type: application/json" --data-binary @- "$SERVICE_URL/api/jobs/$JOB_ID/finish"
           status=$?
           # The token would expire within the hour anyway; revoke it now.
