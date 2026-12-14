@@ -19,6 +19,9 @@ import {
 } from "./db.ts";
 import {
   allowedAccounts,
+  blockedAccounts,
+  openToAll,
+  setBlockedAccounts,
   checkCsrf,
   checkState,
   csrfToken,
@@ -211,7 +214,7 @@ app.get("/auth/callback", async (c) => {
     },
     body: JSON.stringify({ access_token: tok.access_token }),
   }).catch(() => {});
-  if (!dashboardUsers().includes(user.login.toLowerCase())) {
+  if ((!openToAll() && !dashboardUsers().includes(user.login.toLowerCase())) || blockedAccounts().includes(user.login.toLowerCase())) {
     audit("sign-in refused", user.login, null);
     return c.html(V.message("Not allowed", `@${user.login} isn't allowed to use this dashboard.`), 403);
   }
@@ -261,6 +264,7 @@ app.get("/", async (c) => {
       jobs: jobs.slice(0, 25),
       accounts: allowedAccounts(),
       users: dashboardUsers().slice(1),
+      blocked: blockedAccounts(),
       flash: c.req.query("saved") ? "Saved." : undefined,
     }),
   );
@@ -279,11 +283,25 @@ app.post("/settings/accounts", bodyLimit({ maxSize: 65536 }), async (c) => {
   const s = requireSession(c);
   const form = await c.req.parseBody();
   if (!s || !isOwner(s) || !checkCsrf(s, form.csrf)) return c.text("forbidden", 403);
-  const list = String(form.accounts ?? "").split(/[\s,]+/).filter((a) => /^[\w.-]{1,39}$/.test(a));
+  const list = String(form.accounts ?? "").split(/[\s,]+/).filter((a) => a === "*" || /^[\w.-]{1,39}$/.test(a));
   setAllowedAccounts(list);
   audit("allowed accounts changed", s.login, null, list.join(", "));
   return c.redirect("/?saved=1");
 });
+
+app.post("/settings/blocked", bodyLimit({ maxSize: 65536 }), async (c) => {
+  const s = requireSession(c);
+  const form = await c.req.parseBody();
+  if (!s || !isOwner(s) || !checkCsrf(s, form.csrf)) return c.text("forbidden", 403);
+  const list = String(form.blocked ?? "").split(/[\s,]+/).filter((a) => /^[\w.-]{1,39}$/.test(a));
+  setBlockedAccounts(list);
+  audit("blocked accounts changed", s.login, null, list.join(", "));
+  return c.redirect("/?saved=1");
+});
+
+app.get("/privacy", (c) => c.html(V.legalPage("privacy")));
+app.get("/terms", (c) => c.html(V.legalPage("terms")));
+app.get("/support", (c) => c.html(V.legalPage("support")));
 
 app.post("/settings/users", bodyLimit({ maxSize: 65536 }), async (c) => {
   const s = requireSession(c);

@@ -36,7 +36,8 @@ export function getSession(c: Context): Session | null {
   try {
     const s = JSON.parse(Buffer.from(data, "base64url").toString()) as Session;
     if (s.exp < Date.now() / 1000) return null;
-    if (!dashboardUsers().includes(s.login.toLowerCase())) return null;
+    if (!openToAll() && !dashboardUsers().includes(s.login.toLowerCase())) return null;
+    if (blockedAccounts().includes(s.login.toLowerCase())) return null;
     return s;
   } catch {
     return null;
@@ -76,7 +77,27 @@ export function setDashboardUsers(users: string[]) {
 export function allowedAccounts(): string[] {
   const raw = kvGet("allowed_accounts");
   const list = raw ? (JSON.parse(raw) as string[]) : (process.env.ALLOWED_ACCOUNTS ?? config.ownerLogin).split(",");
-  return [...new Set([config.ownerLogin, ...list].map((a) => a.trim().toLowerCase()).filter(Boolean))];
+  return [...new Set([config.ownerLogin, ...list].map((a) => a.trim().toLowerCase()).filter((a) => a && /^[\w.*-]+$/.test(a)))];
+}
+
+// Accounts that may never use Croakwise (abuse), regardless of the allowlist.
+export function blockedAccounts(): string[] {
+  const raw = kvGet("blocked_accounts");
+  const list = raw ? (JSON.parse(raw) as string[]) : (process.env.BLOCKED_ACCOUNTS ?? "").split(",");
+  return [...new Set(list.map((a) => a.trim().toLowerCase()).filter(Boolean))];
+}
+
+export function setBlockedAccounts(list: string[]) {
+  kvSet("blocked_accounts", JSON.stringify([...new Set(list.map((a) => a.trim().toLowerCase()).filter(Boolean))]));
+}
+
+// "*" in the allowlist opens Croakwise to every account (Marketplace listing).
+export const openToAll = () => allowedAccounts().includes("*");
+
+export function accountAllowed(account: string): boolean {
+  const a = account.toLowerCase();
+  if (blockedAccounts().includes(a)) return false;
+  return openToAll() || allowedAccounts().includes(a);
 }
 
 export function setAllowedAccounts(list: string[]) {

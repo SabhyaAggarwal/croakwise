@@ -331,3 +331,16 @@ test("replying to a Croakwise review comment counts as a command", async () => {
   assert.equal(await router.handleEvent({ event: "pull_request_review_comment", payload: reply(501) }), "no mention");
   globalThis.fetch = saved;
 });
+
+test("open-to-all mode, blocklist and per-account cap", async () => {
+  const auth = await import("../src/auth.ts");
+  auth.setAllowedAccounts(["*"]);
+  auth.setBlockedAccounts(["spammer"]);
+  assert.equal(auth.accountAllowed("random-org"), true);
+  assert.equal(auth.accountAllowed("Spammer"), false);
+  const r = await router.handleEvent({ event: "issues", payload: { repository: { full_name: "spammer/x", owner: { login: "spammer" } }, installation: { id: 9 }, action: "opened", issue: { number: 1, user: { login: "a" } } } });
+  assert.match(r, /not allowed/);
+  auth.setAllowedAccounts(["owner", "team-org"]);
+  auth.setBlockedAccounts([]);
+  assert.equal(auth.accountAllowed("random-org"), false);
+});

@@ -100,6 +100,7 @@ export function homePage(o: {
   jobs: Job[];
   accounts: string[];
   users: string[];
+  blocked: string[];
   flash?: string;
 }) {
   const repoRows = o.repos.length
@@ -117,7 +118,10 @@ export function homePage(o: {
           <textarea name="accounts" style="min-height:90px">${esc(o.accounts.join("\n"))}</textarea><p><button class="btn ghost">Save</button></p></form></div>
         <div class="card"><b>Who can sign in here</b><p class="muted" style="margin:4px 0 10px">You always can. Others only see repos they admin.</p>
           <form method="post" action="/settings/users"><input type="hidden" name="csrf" value="${esc(o.csrf)}">
-          <textarea name="users" style="min-height:90px">${esc(o.users.join("\n"))}</textarea><p><button class="btn ghost">Save</button></p></form></div></div>`
+          <textarea name="users" style="min-height:90px">${esc(o.users.join("\n"))}</textarea><p><button class="btn ghost">Save</button></p></form></div></div>
+        <div class="card"><b>Blocked accounts</b><p class="muted" style="margin:4px 0 10px">Users or orgs that can never use ${esc(config.appName)}, even when it's open to everyone (put <code>*</code> in the first box to open it).</p>
+          <form method="post" action="/settings/blocked"><input type="hidden" name="csrf" value="${esc(o.csrf)}">
+          <textarea name="blocked" style="min-height:70px">${esc(o.blocked.join("\n"))}</textarea><p><button class="btn ghost">Save</button></p></form></div>`
     : "";
   return page(
     "Repos",
@@ -193,6 +197,36 @@ export function activityPage(o: { login: string; csrf: string; jobs: Job[]; audi
      <h2>Audit log</h2><div class="card" style="padding:6px 10px"><table><thead><tr><th>When</th><th>Event</th><th>Repo</th><th>Actor</th><th>Detail</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">Nothing yet.</td></tr>`}</tbody></table></div>`,
     { login: o.login, csrf: o.csrf },
   );
+}
+
+const LEGAL: Record<"privacy" | "terms" | "support", { title: string; body: string }> = {
+  privacy: {
+    title: "Privacy policy",
+    body: `<p class="sub">Last updated 14 December 2026.</p>
+<p>${config.appName} is a GitHub App run by Sabhya Aggarwal (<a href="https://github.com/${config.ownerLogin}">@${config.ownerLogin}</a>). This page explains what it handles.</p>
+<h2>What it receives</h2><p>GitHub webhook events for the repositories you install it on: pull requests, issues, comments, reviews and workflow runs. These include usernames, titles, bodies and code diffs.</p>
+<h2>What it stores</h2><p>A record of each task (repository, PR or issue number, who triggered it, status, and the prompt built for it) and an audit log, kept for at most 90 days. Per-repository settings you choose in the dashboard. Signing in to the dashboard stores only your GitHub login in a signed cookie; the GitHub token used to read it is revoked immediately.</p>
+<h2>Where the AI runs</h2><p>The AI agent runs in <b>your own</b> GitHub Actions, with <b>your own</b> Anthropic credentials (a repository secret ${config.appName} never sees). Your code and the agent's output are processed by Anthropic under your own agreement with them. ${config.appName}'s server never runs your code.</p>
+<h2>What it never does</h2><p>It doesn't sell or share data, use it for advertising, or train models on it. It has no access to repositories you didn't install it on.</p>
+<h2>Deleting data</h2><p>Uninstalling the app stops all events. To have stored task records deleted sooner, open an issue at <a href="https://github.com/${config.ownerLogin}/croakwise/issues">github.com/${config.ownerLogin}/croakwise</a>.</p>`,
+  },
+  terms: {
+    title: "Terms of service",
+    body: `<p class="sub">Last updated 14 December 2026.</p>
+<p>${config.appName} is a free, open-source tool (<a href="https://github.com/${config.ownerLogin}/croakwise">source</a>) provided <b>as is, without warranty</b>. AI reviews and code changes can be wrong: review everything before merging, and protect your default branch.</p>
+<p>You're responsible for the repositories you install it on, the Anthropic credentials you provide, and your use of Anthropic's services under their terms. Don't use ${config.appName} for abuse, spam, or anything illegal. Accounts that do may be blocked without notice, and the service may be rate-limited, changed or discontinued at any time.</p>`,
+  },
+  support: {
+    title: "Support",
+    body: `<p>Questions, bugs or feature requests: <a href="https://github.com/${config.ownerLogin}/croakwise/issues/new">open an issue on GitHub</a>.</p>
+<h2>Setting up a repository</h2><ol class="steps"><li>Install the app on the repository.</li><li>Add <code>.github/workflows/${config.workflowFile}</code> from <a href="/workflow.yml">/workflow.yml</a> to the default branch.</li><li>Add a <code>CLAUDE_CODE_OAUTH_TOKEN</code> (from <code>claude setup-token</code>) or <code>ANTHROPIC_API_KEY</code> repository secret.</li><li>Protect the default branch.</li></ol>
+<h2>Using it</h2><p>Every PR gets a walkthrough and inline review. To ask for changes, comment <code>/croak &lt;request&gt;</code> or reply to one of its review comments. Manage features and the model per repository in the <a href="/">dashboard</a>.</p>`,
+  },
+};
+
+export function legalPage(kind: "privacy" | "terms" | "support") {
+  const p = LEGAL[kind];
+  return page(p.title, `<h1>${esc(p.title)}</h1>${p.body}`);
 }
 
 export function message(title: string, text: string) {

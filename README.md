@@ -27,7 +27,7 @@ GitHub ──webhook──▶ Croakwise service ──workflow_dispatch(job id)�
 ## Security
 
 - **Webhooks:** HMAC-SHA256 checked in constant time, delivery-id dedupe, a 10 MB body cap, and processing in the background.
-- **Who it acts for:** an allowlist of accounts (installs anywhere else are ignored). Commands work for people with write, maintain or admin access, plus members of teams listed in the repo's settings (the app needs the read-only "Members" org permission for that check). Bots, including itself, can't trigger it. Its own pushes don't trigger new reviews.
+- **Who it acts for:** an allowlist of accounts, or `*` for everyone (the Marketplace setting), minus a blocklist. In open mode anyone can sign in to the dashboard but only sees and manages repos they admin. There is also a per-account hourly cap (`ACCOUNT_JOBS_PER_HOUR`, 60). Commands work for people with write, maintain or admin access, plus members of teams listed in the repo's settings (the app needs the read-only "Members" org permission for that check). Bots, including itself, can't trigger it. Its own pushes don't trigger new reviews.
 - **Forks:** fork PRs get a review with no checkout of fork code and no project tooling, using a read-only token. Commands on fork PRs can't push. CI auto-fix ignores forks.
 - **Untrusted text:** PR and issue content, comments and CI logs are framed as data in every prompt. Output is size-capped, @mentions are neutralised, HTML comments are stripped, and comment paths are validated.
 - **Branches:** the agent never gets the default branch as a push target, and every prompt forbids force-pushes, history rewrites and workflow edits. Turn on a ruleset or branch protection for the default branch too; the dashboard flags repos without one.

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { config, mention } from "./config.ts";
 import {
   audit,
+  countAccountJobsSince,
   countJobsSince,
   createJob,
   getCredentials,
@@ -14,7 +15,7 @@ import {
 } from "./db.ts";
 import { canWrite, gh, GitHubError, repoPermission, serviceToken, teamMember } from "./github.ts";
 import * as P from "./prompts.ts";
-import { allowedAccounts } from "./auth.ts";
+import { accountAllowed } from "./auth.ts";
 import { postReviewing } from "./progress.ts";
 
 type Ctx = { event: string; payload: any };
@@ -54,7 +55,7 @@ export async function handleEvent({ event, payload }: Ctx): Promise<string> {
   const installationId: number | undefined = payload.installation?.id;
 
   const account = String(payload.installation?.account?.login ?? payload.repository?.owner?.login ?? "").toLowerCase();
-  if (account && !allowedAccounts().includes(account)) {
+  if (account && !accountAllowed(account)) {
     if (event === "installation" && payload.action === "created") audit("install from account not on allowlist", payload.sender?.login, account);
     return `ignored: account ${account} is not allowed`;
   }
@@ -293,6 +294,11 @@ async function react(token: string, repo: string, source: Source, comment: any, 
 
 async function enqueue(repo: string, inst: number, s: RepoSettings, spec: JobSpec): Promise<string> {
   const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+  const perAccount = Number(process.env.ACCOUNT_JOBS_PER_HOUR ?? 60);
+  if (countAccountJobsSince(repo.split("/")[0], hourAgo) >= perAccount) {
+    audit("account rate limited", spec.triggeredBy, repo, `${spec.kind} #${spec.number}`);
+    return "account rate limited";
+  }
   if (countJobsSince(repo, hourAgo) >= s.maxJobsPerHour) {
     audit("rate limited", spec.triggeredBy, repo, `${spec.kind} #${spec.number}`);
     return "rate limited";

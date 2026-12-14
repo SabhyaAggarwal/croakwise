@@ -266,6 +266,11 @@ export function countJobsSince(repo: string, since: number, kind?: JobKind, numb
   return (db.prepare(sql).get(...args) as { n: number }).n;
 }
 
+// Jobs for every repo of one account (user or org) since a time.
+export function countAccountJobsSince(account: string, since: number): number {
+  return (db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE repo LIKE ? AND created_at >= ?").get(`${account.toLowerCase()}/%`, since) as { n: number }).n;
+}
+
 export function expireStaleJobs() {
   db.prepare("UPDATE jobs SET status = 'expired', finished_at = ? WHERE status IN ('queued','dispatched') AND created_at < ?").run(
     now(),
