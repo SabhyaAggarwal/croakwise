@@ -163,7 +163,7 @@ export function repoPage(o: {
      <div class="row"><div class="card"><b>Features</b>
        ${box("review", "PR review", "Walkthrough comment plus inline comments on every PR, updated on each push.")}
        ${box("reviewDrafts", "Review drafts too", "Off: drafts are reviewed when marked ready.")}
-       ${box("commands", `${m} commands`, `People with write access mention ${m} on a PR or issue to get changes made.`)}
+       ${box("commands", `${m} commands`, `People with write access (or in an allowed team) mention ${m} on a PR or issue to get changes made.`)}
        ${box("autofix", "CI auto-fix", "When a check fails on a PR from this repo, read the logs and push a fix to that branch.")}
        ${box("triage", "Issue triage", "Label new issues, spot duplicates, ask for missing details.")}
      </div><div class="card"><b>Limits</b>
@@ -171,6 +171,8 @@ export function repoPage(o: {
          .map((x) => `<option ${x === s.model ? "selected" : ""}>${x}</option>`)
          .join("")}</select>
        <label>Auto-fix attempts per PR per day</label><input type="number" name="autofixMaxAttempts" min="1" max="5" value="${s.autofixMaxAttempts}" ${dis}>
+       <label>Teams that may use ${m}</label><input type="text" name="allowedTeams" placeholder="org/team, org/other-team" value="${esc(s.allowedTeams.join(", "))}" ${dis}>
+       <small class="muted">Members can use commands even without write access, so the bot can push for them. Write access always works.</small>
        <label>Max tasks per hour</label><input type="number" name="maxJobsPerHour" min="1" max="200" value="${s.maxJobsPerHour}" ${dis}>
      </div></div>
      <div class="card"><b>Project instructions</b><p class="muted" style="margin:4px 0 0">Added to every task: conventions, things to focus on, things to ignore.</p>

@@ -90,7 +90,7 @@ export function commandPrompt(o: {
   return `${repoContext(o.repo, o.settings)}${where.toUpperCase()} NUMBER: ${o.number}
 TITLE (untrusted): ${o.title.slice(0, 200)}
 
-You are ${config.appName}. @${o.author} (who has write access) mentioned ${mention} on this ${where} with the request below. Read the context first (\`gh ${o.isPr ? "pr" : "issue"} view ${o.number} --comments${o.isPr ? `\` and \`gh pr diff ${o.number}` : ""}\`), then do what they asked.
+You are ${config.appName}. @${o.author} (a trusted collaborator) mentioned ${mention} on this ${where} with the request below. Read the context first (\`gh ${o.isPr ? "pr" : "issue"} view ${o.number} --comments${o.isPr ? `\` and \`gh pr diff ${o.number}` : ""}\`), then do what they asked.
 
 ${mode}
 

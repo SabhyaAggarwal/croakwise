@@ -255,3 +255,24 @@ test("rate limit per repo", async () => {
   assert.equal(r, "rate limited");
   globalThis.fetch = realFetch;
 });
+
+test("members of an allowed team can use commands without write access", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    const url = String(input);
+    if (url.includes("/orgs/owner/teams/developers/memberships/teammate")) return new Response(JSON.stringify({ state: "active" }), { status: 200 });
+    if (url.includes("/teams/")) return new Response("{}", { status: 404 });
+    if (url.match(/collaborators\/[^/]+\/permission$/)) return new Response(JSON.stringify({ permission: "read", role_name: "read" }), { status: 200 });
+    if (url.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: new Date(Date.now() + 3600e3).toISOString() }), { status: 201 });
+    if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+    if (url.endsWith("/reactions")) return new Response("{}", { status: 201 });
+    return new Response(JSON.stringify({ default_branch: "main" }), { status: 200 });
+  }) as typeof fetch;
+  db.upsertRepo("owner/app", 7, { ...db.defaultSettings(), allowedTeams: ["owner/developers"] });
+  const issue = { number: 40, title: "t", user: { login: "x" } };
+  const ok = await router.handleEvent({ event: "issue_comment", payload: { ...base, action: "created", issue, comment: { id: 41, body: "@croakwise do it", user: { login: "teammate", type: "User" } } } });
+  assert.equal(ok, "dispatched command");
+  const no = await router.handleEvent({ event: "issue_comment", payload: { ...base, action: "created", issue, comment: { id: 42, body: "@croakwise do it", user: { login: "outsider", type: "User" } } } });
+  assert.match(no, /^refused/);
+  globalThis.fetch = saved;
+});

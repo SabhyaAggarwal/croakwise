@@ -134,6 +134,7 @@ function manifest() {
       actions: "write",
       checks: "read",
       metadata: "read",
+      members: "read",
     },
     default_events: ["issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment", "workflow_run"],
   });
@@ -361,6 +362,11 @@ app.post("/repos/:owner/:name", bodyLimit({ maxSize: 65536 }), async (c) => {
     maxJobsPerHour: int(form.maxJobsPerHour, 1, 200, d.maxJobsPerHour),
     model: models.includes(String(form.model)) ? String(form.model) : d.model,
     instructions: String(form.instructions ?? "").slice(0, 4000),
+    allowedTeams: String(form.allowedTeams ?? "")
+      .split(/[\s,]+/)
+      .map((t) => t.trim().replace(/^@/, "").toLowerCase())
+      .filter((t) => /^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(t))
+      .slice(0, 20),
   };
   upsertRepo(repo, access.entry.installationId, next);
   audit("settings changed", s.login, repo);

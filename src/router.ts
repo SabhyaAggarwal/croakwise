@@ -12,7 +12,7 @@ import {
   type JobSpec,
   type RepoSettings,
 } from "./db.ts";
-import { canWrite, gh, GitHubError, repoPermission, serviceToken } from "./github.ts";
+import { canWrite, gh, GitHubError, repoPermission, serviceToken, teamMember } from "./github.ts";
 import * as P from "./prompts.ts";
 import { allowedAccounts } from "./auth.ts";
 
@@ -23,6 +23,16 @@ const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 export function botLogin(): string {
   const c = getCredentials();
   return c ? `${c.slug}[bot]` : "";
+}
+
+// Write access to the repo, or membership in one of the repo's allowed teams.
+async function mayCommand(token: string, repo: string, login: string, s: RepoSettings): Promise<{ ok: boolean; why: string }> {
+  const perm = await repoPermission(token, repo, login);
+  if (canWrite(perm)) return { ok: true, why: perm };
+  for (const team of s.allowedTeams) {
+    if (await teamMember(token, team, login)) return { ok: true, why: `team ${team}` };
+  }
+  return { ok: false, why: perm };
 }
 
 const isBot = (user: any) => user?.type === "Bot" || String(user?.login ?? "").endsWith("[bot]");
@@ -126,11 +136,11 @@ async function onComment(repo: string, inst: number, s: RepoSettings, p: any, co
   if (isBot(comment.user)) return "bot comment";
   const author: string = comment.user.login;
   const token = await serviceToken(inst);
-  const perm = await repoPermission(token, repo, author);
-  if (!canWrite(perm)) {
-    audit("command refused (no write access)", author, repo, `#${issue.number}`);
+  const allowed = await mayCommand(token, repo, author, s);
+  if (!allowed.ok) {
+    audit("command refused (no write access or allowed team)", author, repo, `#${issue.number}`);
     await react(token, repo, source, comment, issue, "confused");
-    return `refused: ${author} has ${perm}`;
+    return `refused: ${author} has ${allowed.why}`;
   }
   await react(token, repo, source, comment, issue, "eyes");
 
@@ -218,7 +228,7 @@ async function onWorkflowRun(repo: string, inst: number, s: RepoSettings, p: any
   if (pr.state !== "open" || pr.head.sha !== run.head_sha) return "stale run";
   if (pr.head.ref === p.repository.default_branch) return "default branch";
   // Only fix PRs opened by people with write access.
-  if (!canWrite(await repoPermission(token, repo, pr.user.login)) && pr.user.login !== botLogin()) return "author lacks write";
+  if (pr.user.login !== botLogin() && !(await mayCommand(token, repo, pr.user.login, s)).ok) return "author lacks write";
   const attempts = countJobsSince(repo, Math.floor(Date.now() / 1000) - 86400, "autofix", pr.number);
   if (attempts >= s.autofixMaxAttempts) {
     audit("autofix limit reached", null, repo, `#${pr.number}`);

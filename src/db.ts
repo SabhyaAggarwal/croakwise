@@ -14,6 +14,8 @@ export type RepoSettings = {
   model: string;
   instructions: string;
   maxJobsPerHour: number;
+  // "org/team-slug" entries whose members may use commands even without write access.
+  allowedTeams: string[];
 };
 
 export const defaultSettings = (): RepoSettings => ({
@@ -26,6 +28,7 @@ export const defaultSettings = (): RepoSettings => ({
   model: config.defaultModel,
   instructions: "",
   maxJobsPerHour: 40,
+  allowedTeams: [],
 });
 
 export type AppCredentials = {

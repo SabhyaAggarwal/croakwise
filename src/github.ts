@@ -90,4 +90,16 @@ export async function repoPermission(token: string, repo: string, login: string)
   }
 }
 
+export async function teamMember(token: string, team: string, login: string): Promise<boolean> {
+  const [org, slug] = team.split("/");
+  if (!org || !slug) return false;
+  try {
+    const m = await gh<{ state: string }>(token, "GET", `/orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(slug)}/memberships/${encodeURIComponent(login)}`);
+    return m.state === "active";
+  } catch (e) {
+    if (e instanceof GitHubError && (e.status === 404 || e.status === 403)) return false;
+    throw e;
+  }
+}
+
 export const canWrite = (p: Permission) => p === "admin" || p === "maintain" || p === "write";
