@@ -42,7 +42,7 @@ export type AppCredentials = {
 };
 
 export type JobKind = "review" | "command" | "autofix" | "triage";
-export type JobStatus = "queued" | "dispatched" | "running" | "succeeded" | "failed" | "expired";
+export type JobStatus = "queued" | "dispatched" | "running" | "finishing" | "succeeded" | "failed" | "expired";
 
 export type Job = {
   id: string;
@@ -226,6 +226,12 @@ export function setJobStatus(id: string, status: JobStatus, detail?: string | nu
   );
 }
 
+// Moves a running job to "finishing". Succeeds only once, so a retried
+// /finish can't post the same review twice.
+export function beginFinish(id: string): boolean {
+  return db.prepare("UPDATE jobs SET status = 'finishing' WHERE id = ? AND status = 'running'").run(id).changes === 1;
+}
+
 // Binds a job to the workflow run that claimed it. Succeeds only once.
 export function claimJob(id: string, runId: number): boolean {
   const r = db
@@ -277,7 +283,7 @@ export function expireStaleJobs() {
     now() - config.jobTtlSeconds,
   );
   // A run that never reported back (cancelled, runner died).
-  db.prepare("UPDATE jobs SET status = 'failed', detail = 'no report from run', finished_at = ? WHERE status = 'running' AND started_at < ?").run(
+  db.prepare("UPDATE jobs SET status = 'failed', detail = 'no report from run', finished_at = ? WHERE status IN ('running','finishing') AND started_at < ?").run(
     now(),
     now() - 3 * 3600,
   );

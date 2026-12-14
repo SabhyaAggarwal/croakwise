@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { config } from "./config.ts";
-import { audit, claimJob, getJob, setJobStatus, type Job } from "./db.ts";
+import { beginFinish, audit, claimJob, getJob, setJobStatus, type Job } from "./db.ts";
 import { gh, installationToken, serviceToken } from "./github.ts";
 import { botLogin } from "./router.ts";
 import { REVIEW_FILE, WALKTHROUGH_FILE } from "./prompts.ts";
@@ -103,7 +103,15 @@ export async function finishJob(
   if (!job) throw new BrokerError(404, "unknown job");
   const claims = await verifyRun(authHeader, job);
   if (String(job.runId) !== String(claims.run_id)) throw new BrokerError(403, "run does not own this job");
-  if (job.status !== "running") throw new BrokerError(409, `job is already ${job.status}`);
+  // Retries are expected (the runner retries on timeouts and lost responses),
+  // so a report for a job that's already finished, or being finished, is a
+  // success, not an error, and is never applied twice.
+  if (job.status === "succeeded" || job.status === "finishing") return { ok: true, duplicate: true };
+  if (job.status !== "running" || !beginFinish(job.id)) {
+    const now = getJob(id)?.status;
+    if (now === "succeeded" || now === "finishing") return { ok: true, duplicate: true };
+    throw new BrokerError(409, `job is already ${now ?? job.status}`);
+  }
   const outcome = String(body.outcome ?? "unknown");
   if (outcome !== "success") {
     setJobStatus(job.id, "failed", `agent step ${outcome}`);

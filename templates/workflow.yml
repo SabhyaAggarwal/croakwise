@@ -148,10 +148,28 @@ jobs:
           if [ -n "$REVIEW" ] && [ -f "$REVIEW" ] && jq -e . "$REVIEW" >/dev/null 2>&1; then
             args+=(--slurpfile review "$REVIEW"); filter="$filter + {review: \$review[0]}"
           fi
-          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
-          jq -n "${args[@]}" "$filter" | curl -sS --fail-with-body --retry 8 --retry-delay 15 --max-time 60 -X POST -H "Authorization: Bearer $oidc" \
-            -H "Content-Type: application/json" --data-binary @- "$SERVICE_URL/api/jobs/$JOB_ID/finish"
-          status=$?
+          jq -n "${args[@]}" "$filter" > "$RUNNER_TEMP/report.json"
+          # The service treats a repeated report as already done, so retrying is
+          # safe. Each attempt mints a fresh OIDC token (they're short-lived), the
+          # timeout is well above the time it takes to post a review, and a 4xx
+          # other than 429 is a final answer.
+          status=1
+          for attempt in 1 2 3 4 5 6 7 8; do
+            oidc=$(curl -fsS --connect-timeout 15 --max-time 60 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value) || oidc=""
+            if [ -n "$oidc" ]; then
+              code=$(curl -sS -o "$RUNNER_TEMP/finish.out" -w '%{http_code}' --connect-timeout 15 --max-time 300 -X POST \
+                -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+                --data-binary @"$RUNNER_TEMP/report.json" "$SERVICE_URL/api/jobs/$JOB_ID/finish") || code=000
+              echo "report attempt $attempt: HTTP $code"
+              case "$code" in
+                2??) status=0; break ;;
+                429|5??|000) ;;
+                *) cat "$RUNNER_TEMP/finish.out"; break ;;
+              esac
+            fi
+            sleep 15
+          done
+          rm -f "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/finish.out"
           # The token would expire within the hour anyway; revoke it now.
           curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" https://api.github.com/installation/token >/dev/null || true
           exit $status

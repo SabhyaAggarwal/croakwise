@@ -344,3 +344,13 @@ test("open-to-all mode, blocklist and per-account cap", async () => {
   auth.setBlockedAccounts([]);
   assert.equal(auth.accountAllowed("random-org"), false);
 });
+
+test("a repeated /finish is a no-op success, never posted twice", async () => {
+  const db = await import("../src/db.ts");
+  const job = db.createJob("owner/app", 7, { kind: "triage", number: 77, isPr: false, trusted: false, checkoutRef: null, pushBranch: null, permissions: {}, allowedTools: [], model: "m", prompt: "p", triggeredBy: "x" });
+  db.setJobStatus(job.id, "dispatched");
+  assert.equal(db.claimJob(job.id, 42), true);
+  assert.equal(db.beginFinish(job.id), true);
+  assert.equal(db.beginFinish(job.id), false, "only one /finish may proceed");
+  assert.equal(db.getJob(job.id)!.status, "finishing");
+});
