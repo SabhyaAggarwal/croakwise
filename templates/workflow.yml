@@ -54,7 +54,7 @@ jobs:
           echo "::add-mask::$token"
           {
             echo "token=$token"
-            for k in kind number model allowed_tools checkout_ref push_branch walkthrough_file review_file bot_login bot_id; do
+            for k in kind number model allowed_tools checkout_ref push_branch walkthrough_file review_file bot_login bot_id install; do
               echo "$k=$(jq -r --arg k "$k" '.[$k] // "" | tostring | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/job.json")"
             done
             d="EOF_$(openssl rand -hex 16)"
@@ -70,6 +70,25 @@ jobs:
           token: ${{ steps.job.outputs.token }}
           ref: ${{ steps.job.outputs.checkout_ref }}
           fetch-depth: 50
+
+      # Only for code we trust (branches in this repo): lets the agent run lint/typecheck/tests.
+      - name: Set up Node
+        if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: lts/*
+
+      - name: Install dependencies
+        if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
+        continue-on-error: true
+        run: |
+          corepack enable || true
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then yarn install --immutable || yarn install --frozen-lockfile
+          elif [ -f bun.lock ] || [ -f bun.lockb ]; then npx -y bun install --frozen-lockfile
+          elif [ -f package-lock.json ]; then npm ci
+          else npm install
+          fi
 
       - name: Run agent
         id: agent

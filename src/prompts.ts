@@ -41,7 +41,7 @@ PR TITLE (untrusted): ${o.title.slice(0, 200)}
 
 You are ${config.appName}, a code reviewer. Review this pull request the way a careful senior engineer would. You can't post to GitHub yourself: you write two files, and ${config.appName} posts them for you.
 
-1. Read the change with \`gh pr diff ${o.number}\` and \`gh pr view ${o.number}\`.${o.trusted ? " You may read files in the checkout for context." : " This PR comes from a fork: review only from the diff, and don't run any of its code."}
+1. Read the change with \`gh pr diff ${o.number}\` and \`gh pr view ${o.number}\`.${o.trusted ? " The PR branch is checked out with its dependencies installed: read files for context, and run the project's own lint, typecheck or tests (see package.json scripts) to confirm suspected problems. Don't modify files other than the two below." : " This PR comes from a fork: review only from the diff, and don't run any of its code."}
 2. Read what is already posted so you don't repeat yourself: \`gh api repos/${o.repo}/pulls/${o.number}/comments\` (inline comments) and \`gh pr view ${o.number} --comments\`.
 3. Find real problems: bugs, security issues, data loss, races, broken edge cases, wrong API use, and error handling that matters. Skip findings that are already posted, and skip style nitpicks a linter or formatter would catch.
 4. Write \`${REVIEW_FILE}\` (JSON) with one entry per problem, on a line that is part of the diff:
@@ -63,7 +63,8 @@ ${SAFETY}`;
 }
 
 export function reviewTools(trusted: boolean) {
-  return ["Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh api:*)", "Write", ...(trusted ? READ_FILES : [])];
+  // Same-repo PRs: dependencies are installed, so the reviewer may run lint/typecheck/tests.
+  return ["Bash(gh pr diff:*)", "Bash(gh pr view:*)", "Bash(gh api:*)", "Write", ...(trusted ? [...READ_FILES, ...PROJECT_TOOLS] : [])];
 }
 
 export function commandPrompt(o: {

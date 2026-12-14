@@ -52,7 +52,15 @@ export async function postReview(job: Job, walkthroughRaw: string | undefined, r
   const comments = validateComments(reviewRaw).filter((c) => !seen.has(key(c.path, c.line, c.body)));
 
   const failed: ReviewComment[] = [];
-  if (comments.length) {
+  const shortSha = commitId.slice(0, 7);
+  if (!comments.length) {
+    // Editing the walkthrough doesn't notify anyone, so always leave a visible review.
+    await gh(token, "POST", `/repos/${repo}/pulls/${number}/reviews`, {
+      commit_id: commitId,
+      event: "COMMENT",
+      body: `${config.appName} reviewed \`${shortSha}\`: no new issues. The walkthrough comment is updated.`,
+    });
+  } else {
     const toApi = (c: ReviewComment) => ({
       path: c.path,
       line: c.line,
@@ -64,7 +72,7 @@ export async function postReview(job: Job, walkthroughRaw: string | undefined, r
       await gh(token, "POST", `/repos/${repo}/pulls/${number}/reviews`, {
         commit_id: commitId,
         event: "COMMENT",
-        body: `${config.appName} found ${comments.length} issue${comments.length === 1 ? "" : "s"}.`,
+        body: `${config.appName} reviewed \`${shortSha}\` and found ${comments.length} issue${comments.length === 1 ? "" : "s"}.`,
         comments: comments.map(toApi),
       });
     } catch (e) {

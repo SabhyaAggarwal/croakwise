@@ -87,6 +87,8 @@ export async function startJob(id: string, authHeader: string | undefined) {
     trusted: s.trusted,
     walkthrough_file: s.kind === "review" ? WALKTHROUGH_FILE : "",
     review_file: s.kind === "review" ? REVIEW_FILE : "",
+    // Install the project's dependencies only for code we trust (same-repo branches).
+    install: s.trusted && s.kind !== "triage" ? "true" : "false",
     bot_login: bot,
     bot_id: botUser ? String(botUser.id) : "",
   };
