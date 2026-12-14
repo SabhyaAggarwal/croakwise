@@ -96,9 +96,9 @@ jobs:
           corepack enable
           if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           elif [ -f yarn.lock ]; then
-            # Yarn Berry runs .yarnrc.yml's yarnPath/plugins (branch code) before reading any flag.
-            if [ -f .yarnrc.yml ]; then echo "::warning::Skipping install: .yarnrc.yml can run branch code"; exit 1; fi
-            yarn install --frozen-lockfile --ignore-scripts
+            # Both Yarn 1 (.yarnrc yarn-path) and Berry (.yarnrc.yml yarnPath/plugins) can
+            # run branch code before honouring --ignore-scripts, so don't install with Yarn.
+            echo "::warning::Skipping install: Yarn can run branch code during install"; exit 1
           elif [ -f bun.lock ] || [ -f bun.lockb ]; then npx -y bun install --frozen-lockfile --ignore-scripts
           elif [ -f package-lock.json ]; then npm ci --ignore-scripts
           else npm install --ignore-scripts
