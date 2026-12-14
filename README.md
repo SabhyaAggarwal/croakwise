@@ -3,7 +3,7 @@
 A self-hosted AI teammate for GitHub repos:
 
 - **PR walkthroughs and reviews.** Every PR gets one walkthrough comment, a summary plus a table of what changed per file, updated in place on each push. Real problems get inline comments, and findings already posted aren't repeated.
-- **`@croakwise` commands.** Anyone with write access can mention it on a PR or issue ("@croakwise add tests for this", "@croakwise why does this fail?"). On a PR it pushes to the PR's branch. On an issue it opens a new branch and a PR.
+- **Commands.** Anyone with write access can comment `/croak …` (or `@croakwise …`) on a PR or issue, or simply reply to one of its review comments ("@croakwise add tests for this", "@croakwise why does this fail?"). On a PR it pushes to the PR's branch. On an issue it opens a new branch and a PR.
 - **CI auto-fix.** When a check fails on a PR from the same repo, it reads the logs, fixes the cause, and pushes to that PR's branch. It's limited to N attempts per PR per day, and it explains instead of pushing when a failure isn't caused by the code.
 - **Issue triage.** It adds existing labels to new issues, links likely duplicates, and asks for missing reproduction details.
 

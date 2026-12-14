@@ -302,3 +302,32 @@ test("a review posts a 'reviewing' comment, and it's deleted when the job ends",
   assert.equal(db.getJob(job.id)!.spec.progressCommentId, undefined);
   globalThis.fetch = saved;
 });
+
+test("slash commands also call Croakwise", () => {
+  assert.ok(router.mentions("/croak fix the lint errors"));
+  assert.ok(router.mentions("thanks!\n/croakwise add a test"));
+  assert.ok(router.mentions("  /Croak why does this fail?"));
+  assert.ok(!router.mentions("see a/croak/b"));
+  assert.ok(!router.mentions("/croaky"));
+  assert.ok(!router.mentions("use /croak in the middle of a sentence"));
+});
+
+test("replying to a Croakwise review comment counts as a command", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    const url = String(input);
+    if (url.endsWith("/pulls/comments/500")) return new Response(JSON.stringify({ id: 500, user: { login: "croakwise[bot]" } }), { status: 200 });
+    if (url.endsWith("/pulls/comments/501")) return new Response(JSON.stringify({ id: 501, user: { login: "someone" } }), { status: 200 });
+    if (url.match(/collaborators\/[^/]+\/permission$/)) return new Response(JSON.stringify({ permission: "write", role_name: "write" }), { status: 200 });
+    if (url.endsWith("/access_tokens")) return new Response(JSON.stringify({ token: "t", expires_at: new Date(Date.now() + 3600e3).toISOString() }), { status: 201 });
+    if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+    if (url.endsWith("/reactions")) return new Response("{}", { status: 201 });
+    return new Response(JSON.stringify({ default_branch: "main" }), { status: 200 });
+  }) as typeof fetch;
+  db.upsertRepo("owner/app", 7, db.defaultSettings());
+  const pull = { number: 60, title: "t", state: "open", head: { ref: "feat", repo: { full_name: "Owner/App" } } };
+  const reply = (to: number) => ({ ...base, action: "created", pull_request: pull, comment: { id: 900 + to, body: "good catch, please fix it", in_reply_to_id: to, user: { login: "dev", type: "User" } } });
+  assert.equal(await router.handleEvent({ event: "pull_request_review_comment", payload: reply(500) }), "dispatched command");
+  assert.equal(await router.handleEvent({ event: "pull_request_review_comment", payload: reply(501) }), "no mention");
+  globalThis.fetch = saved;
+});

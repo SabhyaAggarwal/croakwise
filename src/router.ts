@@ -38,10 +38,15 @@ async function mayCommand(token: string, repo: string, login: string, s: RepoSet
 
 const isBot = (user: any) => user?.type === "Bot" || String(user?.login ?? "").endsWith("[bot]");
 
+// Ways to call Croakwise: "@croakwise …" anywhere, or "/croak …" / "/croakwise …"
+// at the start of a line (GitHub can't autocomplete an app's @name, a slash
+// command is quicker to type).
 export function mentions(body: string | null | undefined): boolean {
   if (!body) return false;
-  const re = new RegExp(`(^|[^\\w/])${mention.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
-  return re.test(body);
+  const name = config.appName.toLowerCase();
+  const at = new RegExp(`(^|[^\\w/])@${name}(?![\\w-])`, "i");
+  const slash = new RegExp(`(^|\\n)\\s*/(croak|${name})(?![\\w-])`, "i");
+  return at.test(body) || slash.test(body);
 }
 
 export async function handleEvent({ event, payload }: Ctx): Promise<string> {
@@ -133,7 +138,9 @@ type Source = "issue_comment" | "review_comment" | "review" | "issue_body";
 async function onComment(repo: string, inst: number, s: RepoSettings, p: any, comment: any, issue: any, source: Source): Promise<string> {
   if (p.action !== "created" && p.action !== "submitted") return "ignored action";
   if (!s.commands) return "commands disabled";
-  if (!comment || !mentions(comment.body)) return "no mention";
+  // A reply in a thread Croakwise started counts as talking to it.
+  const replyToBot = source === "review_comment" && comment?.in_reply_to_id ? await isBotComment(repo, inst, comment.in_reply_to_id) : false;
+  if (!comment || (!mentions(comment.body) && !replyToBot)) return "no mention";
   if (isBot(comment.user)) return "bot comment";
   const author: string = comment.user.login;
   const token = await serviceToken(inst);
@@ -258,6 +265,15 @@ async function onWorkflowRun(repo: string, inst: number, s: RepoSettings, p: any
     triggeredBy: run.actor?.login ?? "",
     headSha: run.head_sha,
   });
+}
+
+async function isBotComment(repo: string, inst: number, id: number): Promise<boolean> {
+  try {
+    const c = await gh(await serviceToken(inst), "GET", `/repos/${repo}/pulls/comments/${id}`);
+    return c.user?.login === botLogin();
+  } catch {
+    return false;
+  }
 }
 
 async function react(token: string, repo: string, source: Source, comment: any, issue: any, content: string) {

@@ -95,7 +95,7 @@ export async function postReview(job: Job, walkthroughRaw: string | undefined, r
       body += failed.map((c) => `**\`${c.path}:${c.line}\`**\n\n${c.body}`).join("\n\n---\n\n");
       body += "\n\n</details>";
     }
-    body += `\n\n<sub>Reviewed ${commitId.slice(0, 7)} by ${config.appName}. Mention ${"@" + config.appName.toLowerCase()} to ask for changes.</sub>\n${MARKER}`;
+    body += `\n\n<sub>Reviewed ${commitId.slice(0, 7)} by ${config.appName}. To ask for changes, reply to any of its comments or comment \`/croak <what you want>\`.</sub>\n${MARKER}`;
     await upsertWalkthrough(token, repo, number, bot, body);
   }
   return { posted: comments.length - failed.length, outsideDiff: failed.length };
