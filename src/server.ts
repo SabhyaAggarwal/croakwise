@@ -59,6 +59,16 @@ app.use("*", async (c, next) => {
 
 app.get("/healthz", (c) => c.text("ok"));
 
+// ---------- Marketplace plan events ----------
+// Both plans are free and nothing depends on them, so these are only logged.
+app.post("/marketplace-webhook", bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
+  try {
+    const p = (await c.req.json()) as any;
+    console.log(new Date().toISOString(), "marketplace", p?.action ?? "?", p?.marketplace_purchase?.account?.login ?? "", p?.marketplace_purchase?.plan?.name ?? "");
+  } catch {}
+  return c.text("ok", 200);
+});
+
 // ---------- GitHub webhooks ----------
 app.post("/webhook", bodyLimit({ maxSize: 10 * 1024 * 1024 }), async (c) => {
   const creds = getCredentials();
