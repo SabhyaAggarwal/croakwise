@@ -23,6 +23,12 @@ const SAFETY = `
 - Don't modify anything under .github/workflows/.
 - Keep comments clear and short. No filler and no praise sections.`;
 
+// Each model turn costs seconds, so batch independent tool calls into one turn.
+const SPEED = `
+## Work quickly
+- Make independent tool calls in parallel, in the same turn: fetch several \`gh\` outputs together, read several files together, and write output files together. Don't do one call per turn when the calls don't depend on each other.
+- Only read files and run tooling that bear on a suspected problem. Don't explore the whole repository.`;
+
 function repoContext(repo: string, settings: RepoSettings): string {
   const extra = settings.instructions.trim()
     ? `\n## Project instructions from the repo owner\n${settings.instructions.trim()}\n`
@@ -41,8 +47,8 @@ PR TITLE (untrusted): ${o.title.slice(0, 200)}
 
 You are ${config.appName}, a code reviewer. Review this pull request the way a careful senior engineer would. You can't post to GitHub yourself: you write two files, and ${config.appName} posts them for you.
 
-1. Read the change with \`gh pr diff ${o.number}\` and \`gh pr view ${o.number}\`.${o.trusted ? " The PR branch is checked out with its dependencies installed: read files for context, and run the project's own lint, typecheck or tests (see package.json scripts) to confirm suspected problems. Don't modify files other than the two below." : " This PR comes from a fork: review only from the diff, and don't run any of its code."}
-2. Read what is already posted so you don't repeat yourself: \`gh api repos/${o.repo}/pulls/${o.number}/comments\` (inline comments) and \`gh pr view ${o.number} --comments\`.
+1. In ONE turn, run these four in parallel: \`gh pr diff ${o.number}\`, \`gh pr view ${o.number}\`, \`gh pr view ${o.number} --comments\`, and \`gh api repos/${o.repo}/pulls/${o.number}/comments\` (inline comments).${o.trusted ? " The PR branch is checked out with its dependencies installed: read files for context, and run the project's own lint, typecheck or tests (see package.json scripts) to confirm suspected problems. Don't modify files other than the two below." : " This PR comes from a fork: review only from the diff, and don't run any of its code."}
+2. Use the posted comments from step 1 so you don't repeat what is already said.
 3. Find real problems: bugs, security issues, data loss, races, broken edge cases, wrong API use, and error handling that matters. Skip findings that are already posted, and skip style nitpicks a linter or formatter would catch.
 4. Write \`${REVIEW_FILE}\` (JSON) with one entry per problem, on a line that is part of the diff:
    {"comments": [{"path": "src/a.ts", "line": 42, "side": "RIGHT", "body": "What breaks, when, and how to fix it. Use a suggestion block when the fix is small."}]}
@@ -59,6 +65,7 @@ You are ${config.appName}, a code reviewer. Review this pull request the way a c
 **Review:** <"N issues found, see inline comments" or "No issues found">${o.rereview ? " Also say what changed since the last review." : ""}
 
 <optional: up to 3 short bullets of non-blocking suggestions>
+${SPEED}
 ${SAFETY}`;
 }
 
@@ -96,7 +103,8 @@ You are ${config.appName}. @${o.author} (a trusted collaborator) mentioned ${men
 ${mode}
 
 When you're done, reply ONCE with \`gh ${o.isPr ? "pr" : "issue"} comment ${o.number} --body-file <file>\`. Start with @${o.author}, then say what you did (link the commit or PR), or answer the question. If the request is unclear, risky, or outside what you can do here, say so instead of guessing.
-${untrusted("request", o.comment)}${SAFETY}`;
+${untrusted("request", o.comment)}${SPEED}
+${SAFETY}`;
 }
 
 export function commandTools(o: { isPr: boolean; canPush: boolean }) {
@@ -135,6 +143,7 @@ You are ${config.appName}. The CI workflow "${o.workflowName}" failed on this PR
 5. Comment once with \`gh pr comment ${o.number} --body-file <file>\`: what failed, why, and what you changed.
 
 If the failure isn't caused by this PR's code (flaky test, infrastructure, missing secret, external outage), or can't be fixed safely, don't push. Explain the diagnosis in the comment instead.
+${SPEED}
 ${SAFETY}`;
 }
 
@@ -164,7 +173,8 @@ You are ${config.appName}, triaging a newly opened issue.
 2. Add fitting labels that ALREADY exist (e.g. bug, enhancement, documentation, question) with \`gh issue edit ${o.number} --add-label ...\`. Don't create labels.
 3. Look for duplicates: \`gh search issues --repo ${o.repo} "<key terms>" --limit 10\` and \`gh issue list --state all --limit 50\`.
 4. Comment once with \`gh issue comment ${o.number} --body-file <file>\`, but only if you have something useful to say: a likely duplicate (link it), the specific missing information needed to act (reproduction steps, versions, expected vs actual behaviour), or pointers to the relevant code. If the issue is clear and complete, just label it and don't comment.
-${untrusted("issue_body", o.body)}${SAFETY}`;
+${untrusted("issue_body", o.body)}${SPEED}
+${SAFETY}`;
 }
 
 export function triageTools() {
