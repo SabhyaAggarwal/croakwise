@@ -1,0 +1,175 @@
+# Croakwise agent runner. Only the Croakwise GitHub App starts this workflow; it
+# fetches its task and a short-lived token from https://croakwise.sabhya.me using the run's
+# GitHub OIDC identity, so nothing here can be triggered or steered from a PR.
+# Needs one repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)
+# or ANTHROPIC_API_KEY.
+name: Croakwise
+run-name: "Croakwise ${{ inputs.kind }} #${{ inputs.number }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job id issued by Croakwise
+        required: true
+        type: string
+      kind:
+        description: Task type (for display)
+        required: false
+        type: string
+      number:
+        description: PR or issue number (for display)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: croakwise-${{ inputs.kind }}-${{ inputs.number }}
+  cancel-in-progress: ${{ inputs.kind == 'review' }}
+
+env:
+  SERVICE_URL: https://croakwise.sabhya.me
+  OIDC_AUDIENCE: croakwise
+
+jobs:
+  agent:
+    if: github.actor == 'croakwise[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+    steps:
+      - name: Fetch task
+        id: job
+        env:
+          JOB_ID: ${{ inputs.job }}
+        run: |
+          set -euo pipefail
+          [[ "$JOB_ID" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::invalid job id"; exit 1; }
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $oidc" "$SERVICE_URL/api/jobs/$JOB_ID/start" -o "$RUNNER_TEMP/job.json" \
+            || { cat "$RUNNER_TEMP/job.json"; exit 1; }
+          token=$(jq -r .token "$RUNNER_TEMP/job.json")
+          echo "::add-mask::$token"
+          {
+            echo "token=$token"
+            for k in kind number model allowed_tools checkout_ref push_branch walkthrough_file review_file bot_login bot_id install; do
+              echo "$k=$(jq -r --arg k "$k" '.[$k] // "" | tostring | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/job.json")"
+            done
+            d="EOF_$(openssl rand -hex 16)"
+            echo "prompt<<$d"
+            jq -r .prompt "$RUNNER_TEMP/job.json"
+            echo "$d"
+          } >> "$GITHUB_OUTPUT"
+          rm -f "$RUNNER_TEMP/job.json"
+
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          token: ${{ steps.job.outputs.token }}
+          ref: ${{ steps.job.outputs.checkout_ref }}
+          fetch-depth: 50
+          # The agent action sets up its own git auth; don't leave the token in .git/config.
+          persist-credentials: false
+
+      # Only for code we trust (branches in this repo): lets the agent run lint/typecheck/tests.
+      - name: Set up Node
+        if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          # Node 24 still ships Corepack (25+ dropped it), which provides pnpm/yarn.
+          node-version: 24
+
+      # Lifecycle scripts and pnpm hooks are skipped, and this step can't mint
+      # OIDC tokens, so installing doesn't run the branch's own code.
+      - name: Install dependencies
+        id: install
+        if: steps.job.outputs.install == 'true' && hashFiles('package.json') != ''
+        continue-on-error: true
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+        run: |
+          set -euo pipefail
+          command -v corepack >/dev/null || npm install -g corepack
+          corepack enable
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          elif [ -f yarn.lock ]; then
+            # Both Yarn 1 (.yarnrc yarn-path) and Berry (.yarnrc.yml yarnPath/plugins) can
+            # run branch code before honouring --ignore-scripts, so don't install with Yarn.
+            echo "::warning::Skipping install: Yarn can run branch code during install"; exit 1
+          elif [ -f bun.lock ] || [ -f bun.lockb ]; then
+            # Fetching bun through npx would honour the branch's .npmrc (registry), so skip.
+            echo "::warning::Skipping install: Bun isn't supported for untrusted-safe installs"; exit 1
+          elif [ -f package-lock.json ]; then npm ci --ignore-scripts
+          else npm install --ignore-scripts
+          fi
+          echo "::notice::Dependencies installed"
+
+      - name: Report install problems
+        if: steps.install.outcome == 'failure'
+        run: echo "::warning::Dependency install failed; the agent will be told it can't run the project's tooling"
+
+      - name: Run agent
+        id: agent
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ steps.job.outputs.token }}
+          allowed_bots: ${{ steps.job.outputs.bot_login }}
+          bot_name: ${{ steps.job.outputs.bot_login }}
+          bot_id: ${{ steps.job.outputs.bot_id }}
+          prompt: |
+            ${{ steps.job.outputs.prompt }}
+
+            Environment: dependency install ${{ steps.install.outcome == 'success' && 'succeeded, so the project''s lint/typecheck/test scripts can run' || (steps.install.outcome == 'failure' && 'FAILED, so don''t rely on running the project''s tooling; say so if it matters' || 'was skipped (no package.json, or this is a fork/triage job)') }}.
+          claude_args: |
+            --model ${{ steps.job.outputs.model }}
+            --max-turns 100
+            --allowedTools "${{ steps.job.outputs.allowed_tools }}"
+
+      - name: Report back
+        if: always() && steps.job.outcome == 'success'
+        env:
+          JOB_ID: ${{ inputs.job }}
+          OUTCOME: ${{ steps.agent.outcome }}
+          WALK: ${{ steps.job.outputs.walkthrough_file }}
+          REVIEW: ${{ steps.job.outputs.review_file }}
+          TOKEN: ${{ steps.job.outputs.token }}
+        run: |
+          set -uo pipefail
+          args=(--arg outcome "$OUTCOME")
+          filter='{outcome: $outcome}'
+          if [ -n "$WALK" ] && [ -f "$WALK" ]; then
+            args+=(--rawfile walkthrough "$WALK"); filter="$filter + {walkthrough: \$walkthrough}"
+          fi
+          if [ -n "$REVIEW" ] && [ -f "$REVIEW" ] && jq -e . "$REVIEW" >/dev/null 2>&1; then
+            args+=(--slurpfile review "$REVIEW"); filter="$filter + {review: \$review[0]}"
+          fi
+          jq -n "${args[@]}" "$filter" > "$RUNNER_TEMP/report.json"
+          # The service treats a repeated report as already done, so retrying is
+          # safe. Each attempt mints a fresh OIDC token (they're short-lived), the
+          # timeout is well above the time it takes to post a review, and a 4xx
+          # other than 429 is a final answer.
+          status=1
+          for attempt in 1 2 3 4 5 6 7 8; do
+            oidc=$(curl -fsS --connect-timeout 15 --max-time 60 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value) || oidc=""
+            if [ -n "$oidc" ]; then
+              code=$(curl -sS -o "$RUNNER_TEMP/finish.out" -w '%{http_code}' --connect-timeout 15 --max-time 300 -X POST \
+                -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+                --data-binary @"$RUNNER_TEMP/report.json" "$SERVICE_URL/api/jobs/$JOB_ID/finish") || code=000
+              echo "report attempt $attempt: HTTP $code"
+              case "$code" in
+                2??) status=0; break ;;
+                429|5??|000) ;;
+                *) cat "$RUNNER_TEMP/finish.out"; break ;;
+              esac
+            fi
+            sleep 15
+          done
+          rm -f "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/finish.out"
+          # The token would expire within the hour anyway; revoke it now.
+          curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" https://api.github.com/installation/token >/dev/null || true
+          exit $status
