@@ -20,7 +20,7 @@ export const config = {
   // Audience the workflow must request on its GitHub OIDC token.
   oidcAudience: process.env.OIDC_AUDIENCE ?? "croakwise",
   workflowFile: process.env.WORKFLOW_FILE ?? "croakwise.yml",
-  defaultModel: process.env.DEFAULT_MODEL ?? "claude-opus-5-5",
+  defaultModel: process.env.DEFAULT_MODEL ?? "claude-opus-5-6",
   // A job must be picked up by its workflow run within this many seconds.
   jobTtlSeconds: Number(process.env.JOB_TTL_SECONDS ?? 1800),
   // Seconds a GitHub OIDC token may be old (GitHub issues them for ~5 min).

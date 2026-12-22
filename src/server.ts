@@ -381,7 +381,7 @@ app.post("/repos/:owner/:name", bodyLimit({ maxSize: 65536 }), async (c) => {
     const n = Number(v);
     return Number.isInteger(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
   };
-  const models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  const models = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
   const next: RepoSettings = {
     review: form.review === "on",
     reviewDrafts: form.reviewDrafts === "on",

@@ -171,7 +171,7 @@ export function repoPage(o: {
        ${box("autofix", "CI auto-fix", "When a check fails on a PR from this repo, read the logs and push a fix to that branch.")}
        ${box("triage", "Issue triage", "Label new issues, spot duplicates, ask for missing details.")}
      </div><div class="card"><b>Limits</b>
-       <label>Model</label><select name="model" ${dis}>${["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+       <label>Model</label><select name="model" ${dis}>${["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
          .map((x) => `<option ${x === s.model ? "selected" : ""}>${x}</option>`)
          .join("")}</select>
        <label>Auto-fix attempts per PR per day</label><input type="number" name="autofixMaxAttempts" min="1" max="5" value="${s.autofixMaxAttempts}" ${dis}>
